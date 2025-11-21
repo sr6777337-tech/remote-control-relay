@@ -24,10 +24,13 @@ import json
 import random
 import hashlib
 from datetime import datetime
+from http.server import HTTPServer, BaseHTTPRequestHandler
+import os
 
 # Конфигурация
 RELAY_HOST = '0.0.0.0'  # Слушать на всех интерфейсах
 RELAY_PORT = 7777        # Порт для relay-сервера
+HTTP_PORT = int(os.environ.get('PORT', 10000))  # HTTP порт для Render
 HEARTBEAT_TIMEOUT = 30   # Таймаут для отключения клиента (секунды)
 
 # Хранилище подключенных клиентов
@@ -359,6 +362,57 @@ def print_status():
         log(f"📊 Статус: Серверов={servers_count}, Клиентов={clients_count}, Активных сессий={sessions_count}")
 
 
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    """HTTP handler для health-check Render"""
+    
+    def do_GET(self):
+        """Обработка GET запросов"""
+        self.send_response(200)
+        self.send_header('Content-type', 'text/html')
+        self.end_headers()
+        
+        with clients_lock:
+            servers_count = sum(1 for c in clients.values() if c['type'] == 'server')
+            clients_count = sum(1 for c in clients.values() if c['type'] == 'client')
+        
+        with sessions_lock:
+            sessions_count = len(sessions)
+        
+        html = f"""
+        <html>
+        <head><title>Relay Server Status</title></head>
+        <body>
+            <h1>🚀 Relay Server is Running!</h1>
+            <p><strong>Status:</strong> ✅ Online</p>
+            <p><strong>Relay Port:</strong> {RELAY_PORT}</p>
+            <p><strong>HTTP Port:</strong> {HTTP_PORT}</p>
+            <hr>
+            <h2>📊 Statistics</h2>
+            <p><strong>Connected Servers:</strong> {servers_count}</p>
+            <p><strong>Connected Clients:</strong> {clients_count}</p>
+            <p><strong>Active Sessions:</strong> {sessions_count}</p>
+            <hr>
+            <p><em>Remote Control Relay Server v1.0</em></p>
+        </body>
+        </html>
+        """
+        self.wfile.write(html.encode())
+    
+    def log_message(self, format, *args):
+        """Отключаем логи HTTP запросов"""
+        pass
+
+
+def start_http_server():
+    """Запуск HTTP сервера для Render health-check"""
+    try:
+        http_server = HTTPServer((RELAY_HOST, HTTP_PORT), HealthCheckHandler)
+        log(f"🌐 HTTP сервер запущен на порту {HTTP_PORT}")
+        http_server.serve_forever()
+    except Exception as e:
+        log(f"❌ Ошибка HTTP сервера: {e}")
+
+
 def main():
     """Главная функция relay-сервера"""
     print("""
@@ -379,12 +433,14 @@ def main():
         server_socket.listen(100)  # Максимум 100 подключений в очереди
         
         log(f"🚀 Relay-сервер запущен на {RELAY_HOST}:{RELAY_PORT}")
+        log(f"🌐 HTTP сервер запущен на {RELAY_HOST}:{HTTP_PORT}")
         log(f"⏰ Heartbeat timeout: {HEARTBEAT_TIMEOUT} секунд")
         log(f"✅ Готов принимать подключения...")
         
         # Запускаем фоновые задачи
         threading.Thread(target=cleanup_inactive_clients, daemon=True).start()
         threading.Thread(target=print_status, daemon=True).start()
+        threading.Thread(target=start_http_server, daemon=True).start()
         
         # Принимаем подключения
         while True:
