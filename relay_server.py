@@ -29,8 +29,8 @@ import os
 
 # Конфигурация
 RELAY_HOST = '0.0.0.0'  # Слушать на всех интерфейсах
-RELAY_PORT = 7777        # Порт для relay-сервера
 HTTP_PORT = int(os.environ.get('PORT', 10000))  # HTTP порт для Render
+RELAY_PORT = HTTP_PORT   # Используем тот же порт что и HTTP (Render требует)
 HEARTBEAT_TIMEOUT = 30   # Таймаут для отключения клиента (секунды)
 
 # Хранилище подключенных клиентов
